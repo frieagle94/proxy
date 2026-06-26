@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Mock bgpq4. Controlled by MOCK_BGPQ4_MODE.
+#
+# Modes:
+#   success       — emit canned IPv4 prefixes per ASN (>=100 total).
+#   success_dup   — like success, but with overlap across ASNs to exercise
+#                   sort -u dedup in the script.
+#   fail_first    — fail (exit 1) when called with AS3269; succeed on others.
+#   fail_middle   — fail on AS1267; succeed on others.
+#   fail_last     — fail on AS210278; succeed on others.
+#   empty         — emit nothing on any ASN (passes per-iteration check
+#                   but trips the >=100 floor).
+#   under_floor   — emit a small handful of prefixes total (<100).
+#
+# The script ignores its first args; only -F format and the ASN matter.
+# Real bgpq4 with `-F '%n/%l\n'` emits one CIDR per line; we mimic that.
+
+set -euo pipefail
+
+MODE=${MOCK_BGPQ4_MODE:-success}
+ASN=
+for arg in "$@"; do
+	case "$arg" in
+		AS*) ASN=$arg ;;
+	esac
+done
+
+emit_canned() {
+	# 30 distinct /24s per ASN keyed off the first octet. 30 × 5 = 150 → above floor.
+	local octet=$1
+	local i
+	for i in $(seq 0 29); do
+		printf '%d.%d.%d.0/24\n' "$octet" $((i / 10)) $((i % 10))
+	done
+}
+
+case "$MODE" in
+	success)
+		case "$ASN" in
+			AS3269)   emit_canned 10 ;;
+			AS30722)  emit_canned 20 ;;
+			AS1267)   emit_canned 30 ;;
+			AS12874)  emit_canned 40 ;;
+			AS210278) emit_canned 50 ;;
+		esac
+		;;
+	success_dup)
+		# Both AS3269 and AS30722 announce 10.0.0.0/24. The script's
+		# `sort -u` must dedup; the resulting nft command should contain
+		# 10.0.0.0/24 exactly once.
+		case "$ASN" in
+			AS3269)   emit_canned 10 ;;
+			AS30722)  emit_canned 10; emit_canned 20 ;;
+			AS1267)   emit_canned 30 ;;
+			AS12874)  emit_canned 40 ;;
+			AS210278) emit_canned 50 ;;
+		esac
+		;;
+	fail_first)
+		[[ "$ASN" == "AS3269" ]] && exit 1
+		emit_canned 99
+		;;
+	fail_middle)
+		[[ "$ASN" == "AS1267" ]] && exit 1
+		emit_canned 99
+		;;
+	fail_last)
+		[[ "$ASN" == "AS210278" ]] && exit 1
+		emit_canned 99
+		;;
+	empty)
+		;;  # no output
+	under_floor)
+		# Emit two unique prefixes per ASN. 5 ASNs × 2 = 10 prefixes
+		# total, comfortably below the floor of 100. We avoid piping
+		# through `head -n N` because SIGPIPE would propagate to the
+		# producer under `set -e` and we'd be testing a different
+		# failure mode (bgpq4 itself erroring) than the floor check.
+		case "$ASN" in
+			AS3269)   printf '99.0.0.0/24\n99.0.1.0/24\n' ;;
+			AS30722)  printf '99.1.0.0/24\n99.1.1.0/24\n' ;;
+			AS1267)   printf '99.2.0.0/24\n99.2.1.0/24\n' ;;
+			AS12874)  printf '99.3.0.0/24\n99.3.1.0/24\n' ;;
+			AS210278) printf '99.4.0.0/24\n99.4.1.0/24\n' ;;
+		esac
+		;;
+	*)
+		echo "mock bgpq4: unknown MOCK_BGPQ4_MODE=$MODE" >&2
+		exit 2
+		;;
+esac

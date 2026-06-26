@@ -1,0 +1,15 @@
+# Secrets — DOMAIN, ACME_EMAIL live here. Never commit.
+.env
+
+# AdGuard Home runtime state. Contains the bcrypted admin password,
+# filter list cache, query log, and statistics — per-deployment, never
+# committed.
+adguard/work/
+adguard/conf/
+
+# macOS Finder metadata
+.DS_Store
+
+# Test runtime artifacts
+tests/integration/test-output/
+*.nft-capture

@@ -1,0 +1,22 @@
+# refresh-carrier-asns.service — one-shot unit that runs
+# /usr/local/sbin/refresh-carrier-asns.sh to update the carrier_v4 nftables
+# set from public BGP data.
+#
+# Activated by refresh-carrier-asns.timer (weekly) and started once
+# synchronously by deploy.sh after the timer is enabled.
+
+[Unit]
+Description=Refresh Italian carrier ASN prefixes in nftables
+# bgpq4 needs working egress to RIPE WHOIS (TCP/43) before it can run.
+After=network-online.target nftables.service
+Wants=network-online.target
+# The nftables table 'inet filter' must exist before we can manipulate its
+# 'carrier_v4' set.
+Requires=nftables.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/refresh-carrier-asns.sh
+# Hard upper bound on a hung bgpq4 / WHOIS lookup. systemd kills the unit
+# after 120 s, the script aborts, the set is left unchanged.
+TimeoutSec=120

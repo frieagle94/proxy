@@ -1,0 +1,80 @@
+# docker-compose.yml — AdGuard Home + Caddy stack for the DNS-filter VPS.
+#
+# AdGuard runs in host networking mode so it binds host ports 53/udp+tcp
+# and 853/tcp directly. This is what lets our nftables `inet filter`
+# ruleset apply normally to inbound DNS — if we used a bridge network with
+# published ports, Docker would DNAT inbound traffic into the FORWARD chain
+# and our input-chain source-IP whitelist would be bypassed entirely.
+#
+# Caddy stays in a bridge network with published ports 80/443 because it
+# only needs to reach the local AdGuard admin UI (over host.docker.internal)
+# and the public internet (Let's Encrypt ACME).
+
+services:
+  adguard:
+    # Pinned to a specific patch on the v0.107 stable line. AdGuard
+    # publishes per-patch tags only (no rolling minor tag), so bumping
+    # is a deliberate edit-and-pull after reviewing the release notes —
+    # which is what we want. `:latest` would let unannounced breaking
+    # changes land on every `docker compose pull`.
+    image: adguard/adguardhome:v0.107.65
+    container_name: adguard
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      # Runtime state: filter list cache, query log, statistics.
+      - ./adguard/work:/opt/adguardhome/work
+      # AdGuardHome.yaml (config + bcrypted admin password) lives here.
+      # Persist so the wizard's settings survive container recreation.
+      - ./adguard/conf:/opt/adguardhome/conf
+    logging:
+      # Cap container logs at ~50 MB total (5 × 10 MB rotating). Without
+      # this, Docker's default json-file driver grows unbounded and will
+      # eventually fill the VPS disk.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  caddy:
+    # Caddy 2.8 series — minor floating to pick up patch releases.
+    image: caddy:2.8-alpine
+    container_name: caddy
+    restart: unless-stopped
+    # Startup-ordering hint only. Caddy retries until AdGuard answers, but
+    # this avoids a burst of connection-refused errors in Caddy's log on
+    # cold boot.
+    depends_on:
+      - adguard
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # ${VAR:?msg} aborts `docker compose` with `msg` if the variable is
+      # unset/empty — keeps a misconfigured .env from booting a broken
+      # stack silently.
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
+    extra_hosts:
+      # On Linux, `host-gateway` resolves to the bridge gateway IP (i.e.
+      # the host). Lets Caddy in bridge networking reach AdGuard which is
+      # listening on host networking. Without this entry, the name
+      # host.docker.internal would not resolve.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # ACME certificate cache + Caddy's auto-generated config. Named
+      # volumes (Docker-managed) rather than bind mounts because Caddy's
+      # data dir needs specific perms that are simpler inside a managed
+      # volume than reproducing them on the host.
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,59 @@
+# Integration test stack — runs alongside the production compose but on
+# different ports and with bridge networking so it doesn't collide with
+# anything else on the developer's machine.
+#
+# Differences from the production docker-compose.yml:
+#   * Bridge network instead of host networking. Host networking would
+#     conflict with macOS's mDNSResponder / Linux's systemd-resolved on
+#     port 53.
+#   * AdGuard's DNS published on 127.0.0.1:15353 (avoids macOS
+#     mDNSResponder which binds 5353), admin UI on 127.0.0.1:13000.
+#   * Caddy published on 127.0.0.1:18080 / 18443 (avoids the common
+#     dev-server ports 8080/8443).
+#   * Caddy uses `tls internal` (self-signed) instead of Let's Encrypt —
+#     no public DNS / no rate-limit risk.
+#   * No env vars required.
+#
+# Bring up:  docker compose -f tests/integration/compose.test.yml up -d
+# Tear down: docker compose -f tests/integration/compose.test.yml down -v
+
+services:
+  adguard:
+    image: adguard/adguardhome:v0.107.65
+    container_name: proxy-test-adguard
+    restart: "no"
+    networks:
+      - testnet
+    ports:
+      - "127.0.0.1:15353:53/udp"
+      - "127.0.0.1:15353:53/tcp"
+      - "127.0.0.1:13000:3000"
+    volumes:
+      - test_work:/opt/adguardhome/work
+      - test_conf:/opt/adguardhome/conf
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: proxy-test-caddy
+    restart: "no"
+    depends_on:
+      - adguard
+    networks:
+      - testnet
+    ports:
+      - "127.0.0.1:18080:80"
+      - "127.0.0.1:18443:443"
+    volumes:
+      - ./Caddyfile.test:/etc/caddy/Caddyfile:ro
+      - test_caddy_data:/data
+      - test_caddy_config:/config
+
+networks:
+  testnet:
+    driver: bridge
+
+volumes:
+  test_work:
+  test_conf:
+  test_caddy_data:
+  test_caddy_config:

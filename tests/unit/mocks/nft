@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Mock nft. Captures invocation arguments + stdin into NFT_CAPTURE_FILE so
+# the bats tests can assert on the transaction the script tried to issue.
+#
+# The script invokes us as:
+#   nft -f - <<EOF
+#   flush set inet filter carrier_v4
+#   add element inet filter carrier_v4 { ... }
+#   EOF
+#
+# We write a two-section file: ARGS line (the CLI args), then STDIN section
+# (the heredoc body). Assertions then grep this capture.
+
+set -euo pipefail
+
+CAPTURE=${NFT_CAPTURE_FILE:-/tmp/nft-capture}
+
+{
+	echo "ARGS: $*"
+	echo "STDIN:"
+	# When invoked as `nft -f -`, the heredoc body comes on stdin. When
+	# invoked any other way, this still slurps stdin (empty if none).
+	cat
+} > "$CAPTURE"
+
+# Exit 0 by default; tests that want to simulate nft failure can set
+# MOCK_NFT_FAIL=1.
+if [[ "${MOCK_NFT_FAIL:-0}" == "1" ]]; then
+	echo "mock nft: forced failure" >&2
+	exit 1
+fi

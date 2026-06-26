@@ -1,0 +1,14 @@
+# yamllint config for the DNS-filter VPS project.
+# Defaults are intentionally strict; we relax line-length (docker-compose
+# files commonly have long lines from image refs / env interpolation) and
+# disable document-start (we don't prefix our YAML with '---').
+
+extends: default
+
+rules:
+  line-length:
+    max: 120
+    level: warning
+  document-start: disable
+  truthy:
+    allowed-values: ['true', 'false', 'on', 'off']

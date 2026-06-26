@@ -1,0 +1,23 @@
+# Test Caddyfile — same shape as the production one but:
+#   * No ACME (auto_https off, no Let's Encrypt).
+#   * Listens on :80 (the container exposes via host 8080).
+#   * Proxies to `adguard:3000` via Docker service-name DNS (bridge net).
+#   * Same security headers as production so we can assert on them.
+
+{
+	# Disable ACME entirely. The test stack has no public DNS and no
+	# port-80 reachability for HTTP-01 challenges.
+	auto_https off
+}
+
+:80 {
+	encode gzip
+	reverse_proxy adguard:3000
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+	}
+}

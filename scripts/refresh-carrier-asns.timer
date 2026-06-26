@@ -1,0 +1,21 @@
+# refresh-carrier-asns.timer — drives refresh-carrier-asns.service on a
+# weekly cadence with a randomised window so we don't hammer RIPE WHOIS at
+# the same moment as every other operator using this idiom.
+
+[Unit]
+Description=Weekly refresh of Italian carrier ASN prefixes
+
+[Timer]
+# Mondays at 00:00 local time.
+OnCalendar=weekly
+# Spread the actual run across the following hour. Important because public
+# WHOIS endpoints rate-limit by source IP, and "weekly" with no jitter would
+# put us in lock-step with every other systemd installation on the planet.
+RandomizedDelaySec=1h
+# Run a missed event at next boot. Covers VPS reboots that span the
+# scheduled time.
+Persistent=true
+Unit=refresh-carrier-asns.service
+
+[Install]
+WantedBy=timers.target

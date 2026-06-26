@@ -1,0 +1,39 @@
+# Caddyfile — terminates TLS on the admin domain and proxies to AdGuard's
+# admin UI.
+#
+# AdGuard binds its admin interface to host port 3000 (set in the first-run
+# wizard — keep it at 3000 to match this proxy target). Caddy runs in a
+# Docker bridge network and reaches the host via host.docker.internal,
+# resolved through `extra_hosts: host-gateway` in docker-compose.yml.
+#
+# Reload after edits:
+#     docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+{
+	# Email Let's Encrypt uses for expiry warnings and abuse-contact.
+	# Sourced from the ACME_EMAIL env var, populated from .env.
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	# Compress responses. AdGuard's UI is mostly small JSON + a SPA bundle;
+	# gzip cuts the SPA load noticeably.
+	encode gzip
+
+	reverse_proxy host.docker.internal:3000
+
+	# Security headers. The admin UI is exposed to the public internet —
+	# these reduce the surface for downgrade, sniffing, and clickjacking
+	# attacks against it.
+	header {
+		# Force HTTPS for two years on this domain and any subdomain.
+		# Lock-in cost: cannot serve plain HTTP under this name for 2y.
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		# Stop browsers from MIME-sniffing responses.
+		X-Content-Type-Options nosniff
+		# Don't leak the admin URL via Referer when clicking external links.
+		Referrer-Policy no-referrer
+		# Disallow embedding the admin UI inside an iframe (clickjacking).
+		X-Frame-Options DENY
+	}
+}
